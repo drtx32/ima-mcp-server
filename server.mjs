@@ -31,7 +31,7 @@ const BASE_URL = "https://ima.qq.com";
 const API_PREFIX = "openapi/wiki/v1"; // 知识库模块
 const NOTE_PREFIX = "openapi/note/v1"; // 笔记模块
 const SERVER_NAME = "ima-mcp-server";
-const SERVER_VERSION = "1.1.1";
+const SERVER_VERSION = "1.1.2";
 
 // ──────────────────────────────────────────────────────────────
 // 凭证加载

@@ -19,7 +19,7 @@ async function catalog(workspace) {
       command: process.execPath, args: [new URL("./server.mjs", import.meta.url).pathname],
       env, stderr: "pipe",
     }));
-    assert.equal(client.getServerVersion().version, "1.1.1");
+    assert.equal(client.getServerVersion().version, "1.1.2");
     const { tools } = await client.listTools();
     return new Map(tools.map(t => [t.name, t]));
   } finally { await client.close(); }
