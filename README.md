@@ -170,7 +170,7 @@ node test-protocol.mjs
 | `未找到 IMA 凭证` | 检查环境变量或配置文件是否正确设置 |
 | `IMA API 错误 [xxx]` | 查看 msg 内容；常见为凭证无效或权限不足 |
 | Claude Desktop 未显示工具 | 重启 Claude Desktop；检查 `claude_desktop_config.json` 路径与 JSON 格式 |
-| Windows 路径需双反斜杠 | JSON 中 `\\` 表示一个 `\`，如 `C:\\Users\\name\\...` |
+| Windows 路径需双反斜杠 | JSON 中 `\` 表示一个 ``，如 `C:\\Users\\name\\...` |
 | Node 版本不足 | 升级到 18+，`node -v` 确认 |
 
 ## 与 ima-skill 的关系
@@ -194,3 +194,16 @@ node test-protocol.mjs
 ## License
 
 MIT
+
+### MCP tool metadata (1.1.1)
+
+Search, browse, and note reads are explicitly declared read-only. URL import and
+workspace upload/download remain write operations. No tool names or input
+parameters change for existing clients. If a host caches tool definitions,
+refresh its tools after upgrading.
+
+Attachment tools appear only if the operator explicitly sets an absolute
+`IMA_WORKSPACE_PATH`. Uploads read a file placed in `inbox`; downloads write
+to `exports`. The workspace and its attachment directories must be owned by the
+server user and must not be accessible to the group or other users. The native
+server does not expose a general-purpose filesystem tool.
