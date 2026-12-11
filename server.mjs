@@ -22,6 +22,7 @@ import {
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { createAttachmentTools } from "./attachments.mjs";
 
 // ──────────────────────────────────────────────────────────────
 // 配置
@@ -30,7 +31,7 @@ const BASE_URL = "https://ima.qq.com";
 const API_PREFIX = "openapi/wiki/v1"; // 知识库模块
 const NOTE_PREFIX = "openapi/note/v1"; // 笔记模块
 const SERVER_NAME = "ima-mcp-server";
-const SERVER_VERSION = "1.1.0";
+const SERVER_VERSION = "1.1.1";
 
 // ──────────────────────────────────────────────────────────────
 // 凭证加载
@@ -98,9 +99,29 @@ async function imaPost(apiPath, body, prefix = API_PREFIX) {
 // ──────────────────────────────────────────────────────────────
 // 工具定义
 // ──────────────────────────────────────────────────────────────
+const attachmentTools = process.env.IMA_WORKSPACE_PATH ? createAttachmentTools({
+  root: process.env.IMA_WORKSPACE_PATH,
+  extraHosts: (process.env.IMA_DOWNLOAD_HOSTS ?? "").split(",").map(v=>v.trim().toLowerCase()).filter(Boolean),
+  imaPost: async (...args) => {
+    try { return await imaPost(...args); }
+    catch { throw new Error(`IMA ${args[0]} 请求失败；请检查凭据、权限或条目是否可用`); }
+  },
+}) : null;
+let attachmentBusy = false;
+const ATTACHMENT_TOOLS = [
+  { name:"upload_file", description:"上传已授权放入 Oracle IMA Workspace inbox 的单个文件到指定知识库，不覆盖同名项。不会接收聊天附件或本机路径。",
+    annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},
+    inputSchema:{type:"object",additionalProperties:false,required:["knowledge_base_id","file_name"],
+      properties:{knowledge_base_id:{type:"string"},folder_id:{type:"string"},file_name:{type:"string"}}} },
+  { name:"download_file", description:"按媒体 ID 下载 IMA 文件原件到 Workspace exports；返回相对路径、大小和 SHA-256，不返回签名链接。",
+    annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},
+    inputSchema:{type:"object",additionalProperties:false,required:["media_id"],
+      properties:{media_id:{type:"string"},file_name:{type:"string"}}} },
+];
 const TOOLS = [
   {
     name: "search_knowledge_base",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     description:
       "搜索知识库列表。query 传空字符串时返回当前账号下所有可见知识库（含自建与订阅）。" +
       "知道知识库名称但不知道 ID 时用此接口。",
@@ -130,6 +151,7 @@ const TOOLS = [
   },
   {
     name: "get_knowledge_base",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     description:
       "获取知识库详情（描述、推荐问题等）。支持一次查询 1-20 个知识库。",
     inputSchema: {
@@ -148,6 +170,7 @@ const TOOLS = [
   },
   {
     name: "get_knowledge_list",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     description:
       "浏览知识库内容列表（根目录或指定文件夹），分页返回文件与子文件夹。" +
       "操作根目录时省略 folder_id。folder_id 以 folder_ 前缀开头。",
@@ -180,6 +203,7 @@ const TOOLS = [
   },
   {
     name: "search_knowledge",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     description:
       "在指定知识库中按关键词搜索内容（含文件和文件夹），返回命中的标题、摘要片段。" +
       "这是知识库内容检索的核心接口。",
@@ -205,6 +229,7 @@ const TOOLS = [
   },
   {
     name: "get_media_info",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     description:
       "获取知识库条目的原文内容或下载链接。传入 media_id（来自 get_knowledge_list 或 search_knowledge 的返回）。" +
       "对微信文章/网页/文件类，返回可访问 URL；对笔记类（media_id 以 note_ 开头），" +
@@ -222,6 +247,7 @@ const TOOLS = [
   },
   {
     name: "get_note_content",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     description:
       "读取笔记正文（纯文本）。传入 note_id（笔记的数字 ID，即 get_media_info 返回的 notebook_id，" +
       "或笔记搜索接口返回的 doc_id）。这是读取 IMA 笔记原文的专用接口。",
@@ -243,6 +269,7 @@ const TOOLS = [
   },
   {
     name: "get_addable_knowledge_base_list",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     description:
       "获取当前用户有权限添加内容的知识库列表。仅在未指定目标知识库时使用。",
     inputSchema: {
@@ -266,6 +293,7 @@ const TOOLS = [
   },
   {
     name: "import_urls",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     description:
       "将网页或微信文章 URL 添加到知识库（1-10 个 URL）。添加到根目录时省略 folder_id。",
     inputSchema: {
@@ -297,6 +325,19 @@ const TOOLS = [
 // ──────────────────────────────────────────────────────────────
 async function dispatchTool(name, args) {
   args = args || {};
+  if (name === "upload_file" || name === "download_file") {
+    if (!attachmentTools) throw new Error("未启用 IMA 附件 Workspace");
+    if (attachmentBusy) throw new Error("已有附件操作进行中，请稍后再试");
+    attachmentBusy = true;
+    try { return await attachmentTools[name](args); }
+    catch (e) {
+      if (e.code && typeof e.code === "string") {
+        if (e.code === "ENOENT") throw new Error("Workspace 或文件不存在；上传前请将文件放入 inbox");
+        throw new Error("IMA Workspace 文件访问失败；请检查目录权限、空间和文件类型");
+      }
+      throw e;
+    } finally { attachmentBusy = false; }
+  }
   switch (name) {
     case "search_knowledge_base":
       return imaPost("search_knowledge_base", {
@@ -387,7 +428,7 @@ const server = new Server(
 
 // 列出工具
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools: TOOLS,
+  tools: attachmentTools ? [...TOOLS, ...ATTACHMENT_TOOLS] : TOOLS,
 }));
 
 // 调用工具
@@ -402,6 +443,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           text: JSON.stringify(data, null, 2),
         },
       ],
+      // Keep the human-readable text representation for older MCP clients,
+      // but also expose the API payload as native MCP structured content.
+      // Without this field clients have to parse text and may silently lose
+      // fields such as info_list, is_end, and next_cursor.
+      structuredContent: data,
     };
   } catch (err) {
     return {
