@@ -45,12 +45,14 @@ async function workspaceDir(root, subdir) {
   }
   return full;
 }
+const IMA_RESOURCE_HOSTS = new Set(["pkb.ima.myqcloud.com", "skb.ima.myqcloud.com"]);
+
 function safeDownloadURL(raw, extraHosts) {
   let url;
   try { url = new URL(raw); } catch { fail("IMA 未返回可下载的原件地址"); }
   const host = url.hostname.toLowerCase();
   if (url.protocol !== "https:" || url.port || url.username || url.password ||
-      !(host === "ima.qq.com" || host === "pkb.ima.myqcloud.com" || /^[a-z0-9-]+\.cos\.[a-z0-9-]+\.myqcloud\.com$/.test(host) ||
+      !(host === "ima.qq.com" || IMA_RESOURCE_HOSTS.has(host) || /^[a-z0-9-]+\.cos\.[a-z0-9-]+\.myqcloud\.com$/.test(host) ||
         extraHosts.includes(host))) fail("IMA 原件的下载域名不在允许列表；请使用 IMA 客户端");
   return url;
 }
@@ -63,7 +65,7 @@ function safeHeaders(raw = {}, hostname) {
   const headers = new Headers();
   for (const [k,v] of Object.entries(raw)) {
     if ((!/^(authorization|referer|user-agent|x-cos-[a-z0-9-]+)$/i.test(k) &&
-        !(hostname === "pkb.ima.myqcloud.com" && IMA_RESOURCE_HEADERS.has(k.toLowerCase()))) ||
+        !(IMA_RESOURCE_HOSTS.has(hostname) && IMA_RESOURCE_HEADERS.has(k.toLowerCase()))) ||
         typeof v !== "string" || v.length > 8192 || /[\r\n\0]/.test(v)) fail("IMA 原件请求头不在允许范围");
     headers.set(k,v);
   }
